@@ -379,11 +379,29 @@ void Directorio(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos)
     }
 }
 
+//Comando rename: cambia el nombre de un fichero
 int Renombrar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
               char *nombreantiguo, char *nombrenuevo)
 {
-    printf("PENDIENTE: rename\n");
-    return -1;
+    int posicion;
+
+    // Comprueba que el fichero original existe.
+    posicion = BuscaFich(directorio, inodos, nombreantiguo);
+    if (posicion == -1) {
+        printf("ERROR: Fichero %s no encontrado\n", nombreantiguo);
+        return -1;
+    }
+
+    // Comprueba que el nombre nuevo no esta en uso.
+    if (BuscaFich(directorio, inodos, nombrenuevo) != -1) {
+        printf("ERROR: El fichero %s ya existe\n", nombrenuevo);
+        return -1;
+    }
+
+    // Solo cambia el nombre en el directorio; el main guarda los cambios.
+    strcpy(directorio[posicion].dir_nfich, nombrenuevo);
+
+    return 0;
 }
 
 int Imprimir(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
