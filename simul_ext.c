@@ -1,23 +1,26 @@
-/*
- * simul_ext.c - Simulador de un sistema de ficheros tipo ext muy simplificado.
- * Trabaja sobre particion.bin: 100 bloques de 512 bytes.
- *   bloque 0: superbloque     bloque 1: bytemaps
- *   bloque 2: lista de inodos bloque 3: directorio
- *   bloques 4 a 99: datos
- */
+// simul_ext.c - Simulador de un sistema de ficheros tipo ext muy simplificado.
+// Trabajo sobre particion.bin, que tiene 100 bloques de 512 bytes:
+//   bloque 0: superbloque       bloque 1: bytemaps
+//   bloque 2: lista de inodos   bloque 3: directorio
+//   bloques 4 a 99: datos
+
+// ZONA DE INCLUSION DE LIBRERIAS
+ 
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
 #include "cabeceras.h"
 
+// Maximo de caracteres que leo por linea
 #define LONGITUD_COMANDO 100
 
-/* Posicion de cada estructura dentro de la particion */
+// Bloque en el que esta cada estructura, para no usar numeros sueltos
 #define BLOQUE_SUPERBLOQUE 0
 #define BLOQUE_BYTEMAPS    1
 #define BLOQUE_INODOS      2
 #define BLOQUE_DIRECTORIO  3
 
+// Declaro las funciones para poder usarlas en el main
 void Printbytemaps(EXT_BYTE_MAPS *ext_bytemaps);
 int ComprobarComando(char *strcomando, char *orden, char *argumento1, char *argumento2);
 void LeeSuperBloque(EXT_SIMPLE_SUPERBLOCK *psup);
@@ -39,17 +42,19 @@ void GrabarByteMaps(EXT_BYTE_MAPS *ext_bytemaps, FILE *fich);
 void GrabarSuperBloque(EXT_SIMPLE_SUPERBLOCK *ext_superblock, FILE *fich);
 void GrabarDatos(EXT_DATOS *memdatos, FILE *fich);
 
-/* ---------------------------------------------------------------- */
-/* Programa principal                                               */
-/* ---------------------------------------------------------------- */
 
+
+
+// ZONA DEL MAIN
 int main(void)
 {
+    // Guardo la linea que se escribe y las partes en las que la separo
     char comando[LONGITUD_COMANDO];
     char orden[LONGITUD_COMANDO];
     char argumento1[LONGITUD_COMANDO];
     char argumento2[LONGITUD_COMANDO];
 
+    // Copia en memoria de cada parte de la particion
     EXT_SIMPLE_SUPERBLOCK ext_superblock;
     EXT_BYTE_MAPS ext_bytemaps;
     EXT_BLQ_INODOS ext_blq_inodos;
@@ -57,41 +62,42 @@ int main(void)
     EXT_DATOS memdatos[MAX_BLOQUES_DATOS];
     EXT_DATOS datosfich[MAX_BLOQUES_PARTICION];
     int resultado;
-    int grabardatos = 0;
+    int grabardatos = 0;        // la pongo a 1 cuando cambio bloques de datos
     FILE *fent;
 
-    /* Lectura del fichero completo de una sola vez */
+    // Abro en r+b para poder leer y escribir sin borrar el contenido
     fent = fopen("particion.bin", "r+b");
     if (fent == NULL) {
         perror("ERROR: no se puede abrir particion.bin");
         return 1;
     }
+    // Leo los 100 bloques de una vez y compruebo que no falte ninguno
     if (fread(datosfich, SIZE_BLOQUE, MAX_BLOQUES_PARTICION, fent) != MAX_BLOQUES_PARTICION) {
         fprintf(stderr, "ERROR: particion.bin no tiene el tamano esperado\n");
         fclose(fent);
         return 1;
     }
 
-    /* Se reparte cada bloque en su estructura */
+    // Reparto cada bloque en su estructura
     memcpy(&ext_superblock, &datosfich[BLOQUE_SUPERBLOQUE], SIZE_BLOQUE);
     memcpy(&ext_bytemaps, &datosfich[BLOQUE_BYTEMAPS], SIZE_BLOQUE);
     memcpy(&ext_blq_inodos, &datosfich[BLOQUE_INODOS], SIZE_BLOQUE);
-    /* El directorio ocupa 400 bytes, no el bloque entero: copiar 512
-       escribiria fuera del array */
+    // El directorio ocupa 400 bytes: si copiara los 512 del bloque escribiria fuera del array
     memcpy(directorio, &datosfich[BLOQUE_DIRECTORIO], sizeof(directorio));
     memcpy(memdatos, &datosfich[PRIM_BLOQUE_DATOS], sizeof(memdatos));
 
-    /* Bucle de tratamiento de comandos */
+    // Repito hasta que se escriba salir
     for (;;) {
+        // Pido un comando hasta que me den uno valido
         do {
             printf(">> ");
             fflush(stdout);
-            /* Si se acaba la entrada (Ctrl+D / Ctrl+Z) salimos con normalidad */
+            // Si se acaba la entrada (Ctrl+D / Ctrl+Z) lo trato como un salir
             if (fgets(comando, LONGITUD_COMANDO, stdin) == NULL)
                 strcpy(comando, "salir\n");
         } while (ComprobarComando(comando, orden, argumento1, argumento2) != 0);
 
-        /* Comandos de consulta: no modifican nada, no hay que grabar */
+        // Estos comandos solo consultan, asi que vuelvo al prompt sin grabar nada
         if (strcmp(orden, "info") == 0) {
             LeeSuperBloque(&ext_superblock);
             continue;
@@ -109,7 +115,7 @@ int main(void)
             continue;
         }
 
-        /* Comandos que modifican: devuelven 0 si han ido bien */
+        // Estos comandos modifican la particion y devuelven 0 si han ido bien
         resultado = 0;
         if (strcmp(orden, "rename") == 0) {
             resultado = Renombrar(directorio, &ext_blq_inodos, argumento1, argumento2);
@@ -119,22 +125,24 @@ int main(void)
         } else if (strcmp(orden, "copy") == 0) {
             resultado = Copiar(directorio, &ext_blq_inodos, &ext_bytemaps,
                                &ext_superblock, memdatos, argumento1, argumento2, fent);
-            /* copy es el unico comando que cambia bloques de datos */
+            // copy es el unico que escribe bloques de datos, por eso lo marco
             if (resultado == 0)
                 grabardatos = 1;
         }
+        // Si ha fallado no grabo nada
         if (resultado != 0)
             continue;
 
-        /* Escritura de metadatos en rename, remove, copy y salir */
+        // Grabo los metadatos despues de rename, remove, copy y salir
         Grabarinodosydirectorio(directorio, &ext_blq_inodos, fent);
         GrabarByteMaps(&ext_bytemaps, fent);
         GrabarSuperBloque(&ext_superblock, fent);
         if (grabardatos)
             GrabarDatos(memdatos, fent);
         grabardatos = 0;
-        fflush(fent);
+        fflush(fent);               // fuerzo la escritura en disco en este momento
 
+        // Antes de terminar grabo tambien los datos y cierro el fichero
         if (strcmp(orden, "salir") == 0) {
             GrabarDatos(memdatos, fent);
             fclose(fent);
@@ -143,20 +151,21 @@ int main(void)
     }
 }
 
-/* ---------------------------------------------------------------- */
-/* Lectura de comandos                                              */
-/* ---------------------------------------------------------------- */
 
-/* Separa la linea en orden y argumentos y comprueba que sea valida.
-   Devuelve 0 si se puede ejecutar y 1 si hay que volver a pedirla. */
+// ZONA DE EJECUCION DE LAS FUNCIONES
+
+
+// Separo la linea en orden y argumentos y compruebo que sea valida.
+// Devuelvo 0 si se puede ejecutar y 1 si hay que volver a pedirla.
 int ComprobarComando(char *strcomando, char *orden, char *argumento1, char *argumento2)
 {
+    // Cada posicion de numargs dice cuantos argumentos necesita ese comando
     char *comandos[] = {"info", "bytemaps", "dir", "rename", "imprimir", "remove", "copy", "salir"};
     int numargs[]    = {0,      0,          0,     2,        1,          1,        2,      0};
     int total = sizeof(comandos) / sizeof(comandos[0]);
     int leidos, i, c;
 
-    /* Linea demasiado larga: se descarta lo que queda en el teclado */
+    // Si la linea no cabe, descarto lo que sobra para que no se lea como otro comando
     if (strchr(strcomando, '\n') == NULL && strlen(strcomando) == LONGITUD_COMANDO - 1) {
         while ((c = getchar()) != '\n' && c != EOF)
             ;
@@ -164,22 +173,24 @@ int ComprobarComando(char *strcomando, char *orden, char *argumento1, char *argu
         return 1;
     }
 
+    // Vacio las cadenas para que no queden restos del comando anterior
     orden[0] = argumento1[0] = argumento2[0] = '\0';
     leidos = sscanf(strcomando, "%s %s %s", orden, argumento1, argumento2);
     if (leidos < 1)
-        return 1;               /* linea vacia */
+        return 1;               // linea vacia
 
-    /* La orden vale en mayusculas o minusculas; los nombres de fichero no se tocan */
+    // Paso la orden a minusculas; los nombres no los toco porque distinguen mayusculas
     for (i = 0; orden[i] != '\0'; i++)
         orden[i] = tolower((unsigned char)orden[i]);
 
+    // Busco la orden en la lista y compruebo sus argumentos
     for (i = 0; i < total; i++) {
         if (strcmp(orden, comandos[i]) == 0) {
             if (leidos - 1 < numargs[i]) {
                 printf("ERROR: %s necesita %d argumento(s)\n", orden, numargs[i]);
                 return 1;
             }
-            /* El nombre nuevo tiene que caber en la entrada del directorio */
+            // Compruebo que el nombre nuevo quepa en la entrada del directorio
             if (numargs[i] == 2 && strlen(argumento2) >= LEN_NFICH) {
                 printf("ERROR: El nombre no puede pasar de %d caracteres\n", LEN_NFICH - 1);
                 return 1;
@@ -191,11 +202,8 @@ int ComprobarComando(char *strcomando, char *orden, char *argumento1, char *argu
     return 1;
 }
 
-/* ---------------------------------------------------------------- */
-/* Consulta del superbloque y busqueda en el directorio             */
-/* ---------------------------------------------------------------- */
 
-/* Comando info */
+// Comando info: muestro los datos del superbloque
 void LeeSuperBloque(EXT_SIMPLE_SUPERBLOCK *psup)
 {
     printf("Bloque %u Bytes\n", psup->s_block_size);
@@ -206,14 +214,15 @@ void LeeSuperBloque(EXT_SIMPLE_SUPERBLOCK *psup)
     printf("Primer bloque de datos = %u\n", psup->s_first_data_block);
 }
 
-/* Devuelve la posicion del fichero en el directorio, o -1 si no existe.
-   Empieza en 1 porque la entrada 0 es el propio directorio ('.'). */
+// Devuelvo la posicion del fichero en el directorio, o -1 si no existe.
+// Empiezo en 1 porque la entrada 0 es el propio directorio ('.').
 int BuscaFich(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos, char *nombre)
 {
     int i;
 
-    (void)inodos;               /* no hace falta para buscar por nombre */
+    (void)inodos;               // no lo necesito para buscar por nombre
     for (i = 1; i < MAX_FICHEROS; i++) {
+        // Me salto las entradas vacias
         if (directorio[i].dir_inodo != NULL_INODO &&
             strcmp(directorio[i].dir_nfich, nombre) == 0)
             return i;
@@ -221,11 +230,9 @@ int BuscaFich(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos, char *nombre)
     return -1;
 }
 
-/* ---------------------------------------------------------------- */
-/* Escritura en particion.bin                                       */
-/* ---------------------------------------------------------------- */
 
-/* Escribe tam bytes al principio del bloque indicado */
+// Me coloco al principio del bloque indicado y escribo tam bytes.
+// La uso en todas las funciones de grabar para no repetir codigo.
 static void GrabarEnBloque(int bloque, void *datos, size_t tam, FILE *fich)
 {
     if (fseek(fich, (long)bloque * SIZE_BLOQUE, SEEK_SET) != 0 ||
@@ -254,12 +261,10 @@ void GrabarDatos(EXT_DATOS *memdatos, FILE *fich)
     GrabarEnBloque(PRIM_BLOQUE_DATOS, memdatos, MAX_BLOQUES_DATOS * SIZE_BLOQUE, fich);
 }
 
-/* ---------------------------------------------------------------- */
-/* Comando copy                                                     */
-/* ---------------------------------------------------------------- */
 
-/* Copia un fichero con todos sus bloques. Devuelve 0 si va bien y -1 si no.
-   Todo se comprueba antes de modificar nada, para no dejar copias a medias. */
+// Comando copy: copio un fichero con todos sus bloques.
+// Devuelvo 0 si va bien y -1 si no. Lo compruebo todo antes de modificar
+// nada, para no dejar copias a medias.
 int Copiar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
            EXT_BYTE_MAPS *ext_bytemaps, EXT_SIMPLE_SUPERBLOCK *ext_superblock,
            EXT_DATOS *memdatos, char *nombreorigen, char *nombredestino, FILE *fich)
@@ -268,8 +273,9 @@ int Copiar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
     int posorigen, entrada, inodo, bloque, i;
     unsigned int necesarios = 0;
 
-    (void)fich;                 /* de grabar en disco se encarga el main */
+    (void)fich;                 // no lo uso, porque grabo desde el main
 
+    // El origen tiene que existir y el destino no
     posorigen = BuscaFich(directorio, inodos, nombreorigen);
     if (posorigen == -1) {
         printf("ERROR: Fichero %s no encontrado\n", nombreorigen);
@@ -279,15 +285,17 @@ int Copiar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
         printf("ERROR: El fichero %s ya existe\n", nombredestino);
         return -1;
     }
+    // Llego al inodo del origen a traves de su entrada del directorio
     origen = &inodos->blq_inodos[directorio[posorigen].dir_inodo];
 
-    /* Primera entrada libre del directorio y primer inodo libre */
+    // Busco la primera entrada libre del directorio y el primer inodo libre
     for (entrada = 1; entrada < MAX_FICHEROS; entrada++)
         if (directorio[entrada].dir_inodo == NULL_INODO)
             break;
     for (inodo = 0; inodo < MAX_INODOS; inodo++)
         if (ext_bytemaps->bmap_inodos[inodo] == 0)
             break;
+    // Cuento cuantos bloques ocupa el origen para saber si caben
     for (i = 0; i < MAX_NUMS_BLOQUE_INODO; i++)
         if (origen->i_nbloque[i] != NULL_BLOQUE)
             necesarios++;
@@ -297,13 +305,13 @@ int Copiar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
         return -1;
     }
 
-    /* Inodo nuevo */
+    // Preparo el inodo nuevo con el mismo tamano y lo marco como ocupado
     destino = &inodos->blq_inodos[inodo];
     destino->size_fichero = origen->size_fichero;
     ext_bytemaps->bmap_inodos[inodo] = 1;
     ext_superblock->s_free_inodes_count--;
 
-    /* Cada bloque del origen va al primer bloque libre, en el mismo orden */
+    // Copio cada bloque del origen en el primero libre, respetando el orden
     bloque = PRIM_BLOQUE_DATOS;
     for (i = 0; i < MAX_NUMS_BLOQUE_INODO; i++) {
         destino->i_nbloque[i] = NULL_BLOQUE;
@@ -314,20 +322,20 @@ int Copiar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
         ext_bytemaps->bmap_bloques[bloque] = 1;
         ext_superblock->s_free_blocks_count--;
         destino->i_nbloque[i] = bloque;
-        /* memdatos[0] es el bloque 4 de la particion */
+        // Resto 4 porque memdatos[0] es el bloque 4 de la particion
         memcpy(&memdatos[bloque - PRIM_BLOQUE_DATOS],
                &memdatos[origen->i_nbloque[i] - PRIM_BLOQUE_DATOS], SIZE_BLOQUE);
     }
 
-    /* Entrada nueva del directorio */
+    // Creo la entrada del fichero nuevo en el directorio
     strcpy(directorio[entrada].dir_nfich, nombredestino);
     directorio[entrada].dir_inodo = inodo;
     return 0;
 }
 
-/* ---------------------------------------------------------------- */
-/* Pendiente: funciones de Valverde                                 */
-/* ---------------------------------------------------------------- */
+
+// Pendiente: funciones de Valverde
+
 
 void Printbytemaps(EXT_BYTE_MAPS *ext_bytemaps)
 {
