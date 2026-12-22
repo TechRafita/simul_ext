@@ -352,9 +352,31 @@ void Printbytemaps(EXT_BYTE_MAPS *ext_bytemaps)
     printf("\n");
 }
 
+//Comando dir: muestra los ficheros y los bloques que ocupan
 void Directorio(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos)
 {
-    printf("PENDIENTE: dir\n");
+    int i, j;
+    EXT_SIMPLE_INODE *inodo;
+
+    // Empieza en 1 para no mostrar la entrada especial del directorio.
+    for (i = 1; i < MAX_FICHEROS; i++) {
+        if (directorio[i].dir_inodo == NULL_INODO)
+            continue;
+
+        // Accede al inodo asociado al fichero.
+        inodo = &inodos->blq_inodos[directorio[i].dir_inodo];
+
+        printf("%-17s tamanio:%-8u inodo:%hu bloques:",
+               directorio[i].dir_nfich, inodo->size_fichero,
+               directorio[i].dir_inodo);
+
+        // Muestra solo los numeros de bloque que estan asignados.
+        for (j = 0; j < MAX_NUMS_BLOQUE_INODO; j++) {
+            if (inodo->i_nbloque[j] != NULL_BLOQUE)
+                printf(" %hu", inodo->i_nbloque[j]);
+        }
+        printf("\n");
+    }
 }
 
 int Renombrar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
