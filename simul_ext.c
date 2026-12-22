@@ -255,6 +255,77 @@ void GrabarDatos(EXT_DATOS *memdatos, FILE *fich)
 }
 
 /* ---------------------------------------------------------------- */
+/* Comando copy                                                     */
+/* ---------------------------------------------------------------- */
+
+/* Copia un fichero con todos sus bloques. Devuelve 0 si va bien y -1 si no.
+   Todo se comprueba antes de modificar nada, para no dejar copias a medias. */
+int Copiar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
+           EXT_BYTE_MAPS *ext_bytemaps, EXT_SIMPLE_SUPERBLOCK *ext_superblock,
+           EXT_DATOS *memdatos, char *nombreorigen, char *nombredestino, FILE *fich)
+{
+    EXT_SIMPLE_INODE *origen, *destino;
+    int posorigen, entrada, inodo, bloque, i;
+    unsigned int necesarios = 0;
+
+    (void)fich;                 /* de grabar en disco se encarga el main */
+
+    posorigen = BuscaFich(directorio, inodos, nombreorigen);
+    if (posorigen == -1) {
+        printf("ERROR: Fichero %s no encontrado\n", nombreorigen);
+        return -1;
+    }
+    if (BuscaFich(directorio, inodos, nombredestino) != -1) {
+        printf("ERROR: El fichero %s ya existe\n", nombredestino);
+        return -1;
+    }
+    origen = &inodos->blq_inodos[directorio[posorigen].dir_inodo];
+
+    /* Primera entrada libre del directorio y primer inodo libre */
+    for (entrada = 1; entrada < MAX_FICHEROS; entrada++)
+        if (directorio[entrada].dir_inodo == NULL_INODO)
+            break;
+    for (inodo = 0; inodo < MAX_INODOS; inodo++)
+        if (ext_bytemaps->bmap_inodos[inodo] == 0)
+            break;
+    for (i = 0; i < MAX_NUMS_BLOQUE_INODO; i++)
+        if (origen->i_nbloque[i] != NULL_BLOQUE)
+            necesarios++;
+    if (entrada == MAX_FICHEROS || inodo == MAX_INODOS ||
+        necesarios > ext_superblock->s_free_blocks_count) {
+        printf("ERROR: No hay espacio para copiar el fichero\n");
+        return -1;
+    }
+
+    /* Inodo nuevo */
+    destino = &inodos->blq_inodos[inodo];
+    destino->size_fichero = origen->size_fichero;
+    ext_bytemaps->bmap_inodos[inodo] = 1;
+    ext_superblock->s_free_inodes_count--;
+
+    /* Cada bloque del origen va al primer bloque libre, en el mismo orden */
+    bloque = PRIM_BLOQUE_DATOS;
+    for (i = 0; i < MAX_NUMS_BLOQUE_INODO; i++) {
+        destino->i_nbloque[i] = NULL_BLOQUE;
+        if (origen->i_nbloque[i] == NULL_BLOQUE)
+            continue;
+        while (ext_bytemaps->bmap_bloques[bloque] != 0)
+            bloque++;
+        ext_bytemaps->bmap_bloques[bloque] = 1;
+        ext_superblock->s_free_blocks_count--;
+        destino->i_nbloque[i] = bloque;
+        /* memdatos[0] es el bloque 4 de la particion */
+        memcpy(&memdatos[bloque - PRIM_BLOQUE_DATOS],
+               &memdatos[origen->i_nbloque[i] - PRIM_BLOQUE_DATOS], SIZE_BLOQUE);
+    }
+
+    /* Entrada nueva del directorio */
+    strcpy(directorio[entrada].dir_nfich, nombredestino);
+    directorio[entrada].dir_inodo = inodo;
+    return 0;
+}
+
+/* ---------------------------------------------------------------- */
 /* Pendiente: funciones de Valverde                                 */
 /* ---------------------------------------------------------------- */
 
@@ -287,13 +358,5 @@ int Borrar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
            char *nombre, FILE *fich)
 {
     printf("PENDIENTE: remove\n");
-    return -1;
-}
-
-int Copiar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
-           EXT_BYTE_MAPS *ext_bytemaps, EXT_SIMPLE_SUPERBLOCK *ext_superblock,
-           EXT_DATOS *memdatos, char *nombreorigen, char *nombredestino, FILE *fich)
-{
-    printf("PENDIENTE: copy\n");
     return -1;
 }
