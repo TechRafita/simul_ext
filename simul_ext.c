@@ -404,11 +404,60 @@ int Renombrar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
     return 0;
 }
 
+//Comando imprimir: muestra el contenido completo de un fichero
 int Imprimir(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
              EXT_DATOS *memdatos, char *nombre)
 {
-    printf("PENDIENTE: imprimir\n");
-    return -1;
+    int posicion, i;
+    unsigned short bloque;
+    unsigned int copiados = 0;
+    EXT_SIMPLE_INODE *inodo;
+    char texto[MAX_NUMS_BLOQUE_INODO * SIZE_BLOQUE + 1];
+
+    // Comprueba que el fichero existe.
+    posicion = BuscaFich(directorio, inodos, nombre);
+    if (posicion == -1) {
+        printf("ERROR: Fichero %s no encontrado\n", nombre);
+        return -1;
+    }
+
+    // Accede al inodo asociado al fichero.
+    inodo = &inodos->blq_inodos[directorio[posicion].dir_inodo];
+
+    // Recorre los bloques del fichero respetando su orden.
+    for (i = 0; i < MAX_NUMS_BLOQUE_INODO; i++) {
+        bloque = inodo->i_nbloque[i];
+
+        if (bloque == NULL_BLOQUE)
+            continue;
+
+        // Comprueba que el bloque pertenece a la zona de datos.
+        if (bloque < PRIM_BLOQUE_DATOS ||
+            bloque >= MAX_BLOQUES_PARTICION) {
+            printf("ERROR: Bloque de datos no valido\n");
+            return -1;
+        }
+
+        // Copia el bloque en la siguiente posicion libre del texto.
+        memcpy(texto + copiados,
+               memdatos[bloque - PRIM_BLOQUE_DATOS].dato,
+               SIZE_BLOQUE);
+
+        copiados += SIZE_BLOQUE;
+    }
+
+    // Comprueba que el tamano indicado por el inodo sea valido.
+    if (inodo->size_fichero > copiados) {
+        printf("ERROR: Tamano del fichero no valido\n");
+        return -1;
+    }
+
+    // Termina la cadena en el tamano real del fichero.
+    texto[inodo->size_fichero] = '\0';
+
+    puts(texto);
+
+    return 0;
 }
 
 int Borrar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
