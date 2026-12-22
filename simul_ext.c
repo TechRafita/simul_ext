@@ -464,6 +464,46 @@ int Borrar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
            EXT_BYTE_MAPS *ext_bytemaps, EXT_SIMPLE_SUPERBLOCK *ext_superblock,
            char *nombre, FILE *fich)
 {
-    printf("PENDIENTE: remove\n");
-    return -1;
+      int posicion, i;
+    unsigned short numinodo, bloque;
+    EXT_SIMPLE_INODE *inodo;
+
+    (void)fich; // La grabacion se realiza desde el main.
+
+    // Comprueba que el fichero existe.
+    posicion = BuscaFich(directorio, inodos, nombre);
+    if (posicion == -1) {
+        printf("ERROR: Fichero %s no encontrado\n", nombre);
+        return -1;
+    }
+
+    // Obtiene el numero de inodo y accede a su contenido.
+    numinodo = directorio[posicion].dir_inodo;
+    inodo = &inodos->blq_inodos[numinodo];
+
+    // Libera todos los bloques asignados al fichero.
+    for (i = 0; i < MAX_NUMS_BLOQUE_INODO; i++) {
+        bloque = inodo->i_nbloque[i];
+
+        if (bloque == NULL_BLOQUE)
+            continue;
+
+        // Marca el bloque como libre y actualiza el superbloque.
+        ext_bytemaps->bmap_bloques[bloque] = 0;
+        ext_superblock->s_free_blocks_count++;
+
+        // Elimina la referencia al bloque dentro del inodo.
+        inodo->i_nbloque[i] = NULL_BLOQUE;
+    }
+
+    // Libera el inodo y actualiza el contador de inodos libres.
+    inodo->size_fichero = 0;
+    ext_bytemaps->bmap_inodos[numinodo] = 0;
+    ext_superblock->s_free_inodes_count++;
+
+    // Vacia la entrada correspondiente del directorio.
+    memset(directorio[posicion].dir_nfich, 0, LEN_NFICH);
+    directorio[posicion].dir_inodo = NULL_INODO;
+
+    return 0;
 }
