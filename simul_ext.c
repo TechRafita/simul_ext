@@ -334,12 +334,22 @@ int Copiar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
 }
 
 
-// Pendiente: funciones de Valverde
-
-
+// Comando bytemaps: muestra los inodos y los primeros 25 bloques.
 void Printbytemaps(EXT_BYTE_MAPS *ext_bytemaps)
 {
-    printf("PENDIENTE: bytemaps\n");
+    int i;
+
+    // Muestra el estado de todos los inodos.
+    printf("Inodos :");
+    for (i = 0; i < MAX_INODOS; i++)
+        printf(" %d", ext_bytemaps->bmap_inodos[i]);
+    printf("\n");
+
+    // Muestra el estado de los primeros 25 bloques.
+    printf("Bloques [0-24] :");
+    for (i = 0; i < 25; i++)
+        printf(" %d", ext_bytemaps->bmap_bloques[i]);
+    printf("\n");
 }
 
 void Directorio(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos)
